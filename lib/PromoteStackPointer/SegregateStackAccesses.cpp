@@ -1744,18 +1744,29 @@ SegregateFunctionStack::handleCallSite(llvm::CallInst *SSACSCall,
         auto PointerSize = model::Architecture::getPointerSize(Architecture);
         revng_assert(ModelArgument.Type->size() > PointerSize);
         revng_assert(ModelArgument.Stack->Size == PointerSize);
-        revng_assert(MaybeStackOffsetAtCallSite);
 
-        // Create an alloca
-        auto *StackSpanType = B.getIntNTy(ModelArgument.Stack->Size * 8);
-        auto Pair = SSA.VariableBuilder.createAllocaWithPtrToInt(Caller,
-                                                                 StackSpanType);
-        auto [Alloca, PtrToInt] = Pair;
+        if (not MaybeStackOffsetAtCallSite) {
+          if (not MessageEmitted) {
+            MessageEmitted = true;
+            emitMessage(OldCall,
+                        "Ignoring stack arguments for this call site: "
+                        "stack size at call site unknown",
+                        OldCall->getDebugLoc());
+          }
 
-        RecordStackArgument(*ModelArgument.Stack, PtrToInt);
+          Pointer = Constant::getNullValue(LLVMType);
+        } else {
+          // Create an alloca
+          auto *StackSpanType = B.getIntNTy(ModelArgument.Stack->Size * 8);
+          auto Pair = SSA.VariableBuilder
+                        .createAllocaWithPtrToInt(Caller, StackSpanType);
+          auto [Alloca, PtrToInt] = Pair;
 
-        // Load the alloca and record it as a pointer
-        Pointer = B.CreateLoad(Alloca->getAllocatedType(), Alloca);
+          RecordStackArgument(*ModelArgument.Stack, PtrToInt);
+
+          // Load the alloca and record it as a pointer
+          Pointer = B.CreateLoad(Alloca->getAllocatedType(), Alloca);
+        }
       } else {
         auto Register = ModelArgument.Registers[0].Register;
         Pointer = ArgumentToRegister.at(Register);

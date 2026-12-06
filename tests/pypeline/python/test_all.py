@@ -922,9 +922,10 @@ def test_dependency_masks(monkeypatch, key_type):
                 ]
                 sql_type = "blob" if key_type is bytes else "text"
                 assert (
-                    db.execute("SELECT typeof(key) FROM dependencies LIMIT 1").fetchone()[0]
+                    db.execute("SELECT typeof(key) FROM key_dictionary LIMIT 1").fetchone()[0]
                     == sql_type
                 )
+                assert db.execute("SELECT count(*) FROM key_dictionary").fetchone()[0] == 1
 
             assert provider.set_model(model, [(key, 32)], []).invalidated_objects == {}
             assert provider.set_model(model, [(key, 4)], []).invalidated_objects == {
@@ -940,6 +941,67 @@ def test_dependency_masks(monkeypatch, key_type):
             if isinstance(provider, LocalStorageProvider):
                 assert db.execute("SELECT count(*) FROM dependencies").fetchone()[0] == 0
                 assert db.execute("SELECT count(*) FROM dependency_owners").fetchone()[0] == 0
+                provider.prune_objects()
+                assert db.execute("SELECT count(*) FROM key_dictionary").fetchone()[0] == 0
+
+
+def test_large_dependency_purge_preserves_survivors():
+    import sqlite3
+
+    one = MyObjectID(MyKind.CHILD, "one")
+    two = MyObjectID(MyKind.CHILD, "two")
+    location = ContainerLocation(1, "a", "")
+    other_configuration = ContainerLocation(1, "a", "other")
+    with NamedTemporaryFile() as f, TemporaryDirectory() as d:
+        provider = LocalStorageProvider(":memory:", Path(f.name), Path(d), "")
+        model = DictModel()
+        provider.set_model(model, [], [])
+        victim_reads = [("a", one, (f"/victim/{i}", 1)) for i in range(100)]
+        victim_reads.append(("a", one, ("/changed", 1)))
+        provider.add_objects(
+            [
+                PipeDependencies(
+                    0,
+                    SavePointsRange(1, 1),
+                    "",
+                    victim_reads + [("a", two, ("/shared", 5)), ("input", one, ("/shared", 8))],
+                    [],
+                ),
+                PipeDependencies(
+                    0, SavePointsRange(1, 1), "other", [("a", one, ("/shared", 16))], []
+                ),
+            ],
+            {location: {one: b"one", two: b"two"}, other_configuration: {one: b"other"}},
+        )
+        db = provider._connection
+        before = db.execute("SELECT * FROM dependencies ORDER BY owner_id, key_id").fetchall()
+        # Fail after the bulk clear, during restoration of surviving rows.
+        # The complete operation must roll back, including object selection.
+        db.execute(
+            "CREATE TRIGGER fail_restore BEFORE INSERT ON dependencies "
+            "BEGIN SELECT RAISE(ABORT, 'interrupted dependency restoration'); END"
+        )
+        db.commit()
+        with pytest.raises(sqlite3.IntegrityError, match="interrupted dependency restoration"):
+            provider.set_model(model, [("/changed", 1)], [])
+        assert (
+            db.execute("SELECT * FROM dependencies ORDER BY owner_id, key_id").fetchall() == before
+        )
+        assert provider.get(location, [one, two]) == {one: b"one", two: b"two"}
+        db.execute("DROP TRIGGER fail_restore")
+        db.commit()
+
+        assert provider.set_model(model, [("/changed", 1)], []).invalidated_objects == {
+            location: {one}
+        }
+        assert sorted(row[0] for row in db.execute("SELECT mask FROM dependencies")) == [5, 8, 16]
+        assert provider.get(other_configuration, [one]) == {one: b"other"}
+        assert provider.set_model(model, [("/shared", 1)], []).invalidated_objects == {
+            location: {two}
+        }
+        # Input-container dependencies have no corresponding cached object;
+        # they retain the same lifetime as in ordinary indexed deletion.
+        assert sorted(row[0] for row in db.execute("SELECT mask FROM dependencies")) == [8, 16]
 
 
 @pytest.mark.parametrize("key", ["/Functions/one/Entry", bytes(range(16))])

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated, AsyncContextManager, Collection, It
 from urllib.parse import urlparse
 
 from revng.pypeline.container import ConfigurationId, ContainerID
-from revng.pypeline.model import Model, ModelDiff, ModelPathSet
+from revng.pypeline.model import Dependencies, Model, ModelDiff
 from revng.pypeline.object import ObjectID, ObjectSet
 from revng.pypeline.storage.notification_queue import LOCAL_QUEUE
 from revng.pypeline.task.pipe import ObjectDependencies, PipeCustomInvalidation
@@ -291,19 +291,19 @@ class StorageProvider(ABC):
     def set_model(
         self,
         new_model: Model,
-        changed_paths: ModelPathSet,
+        changed_dependencies: Dependencies,
         custom_invalidations: list[ObjectsToInvalidate],
         model_bytes: bytes | None = None,
     ) -> SetModelResult:
         """
         Inform the storage that the model has changed, with the list of changed
-        model paths and object to explicitly invalidate (from custom
+        dependency keys and masks, and objects to explicitly invalidate (from custom
         invalidation). This function computes the overall list of objects to
         invalidate, sets the model and advances the epoch (the model version
         number), returning the new epoch together with the exhaustive list of
         objects that have been deleted due to the changes in the model. The
         model handed in is a new version, so the epoch always advances.
-        This requires the new model and the list of changed paths separately so
+        This requires the new model and the changed dependencies separately so
         that the storage provider does not need to run operations (diff/apply)
         on the model.
         When `model_bytes` is given, the backing model already holds exactly

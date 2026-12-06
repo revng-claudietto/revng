@@ -542,7 +542,7 @@ class GeneratorPipe(Pipe):
         for objects in outgoing:
             for obj in objects:
                 container.add_object(obj)
-                dependencies.append((obj, "/one"))
+                dependencies.extend((obj, read) for read in model.encode_dependency_paths(["/one"]))
         return PipeDependencies([dependencies])
 
 

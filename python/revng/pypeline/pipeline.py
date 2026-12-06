@@ -656,7 +656,7 @@ class Pipeline:
             configuration, storage_provider, diff
         )
         return storage_provider.set_model(
-            new_model, diff.paths(), custom_invalidated_objects, model_bytes
+            new_model, diff.changed_dependencies(), custom_invalidated_objects, model_bytes
         )
 
     def _compute_custom_invalidation(

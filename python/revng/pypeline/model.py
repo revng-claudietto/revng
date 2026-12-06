@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Annotated, Optional, Self, Set
 
 from .object import Kind, ObjectID, ObjectSet
@@ -13,6 +14,9 @@ from .utils.registry import get_singleton
 
 ModelPath = Annotated[str, "A string that represents a path in the model tree."]
 ModelPathSet = Set[ModelPath]
+DependencyKey = bytes | str
+Dependency = tuple[DependencyKey, int]
+Dependencies = list[Dependency]
 
 
 class ModelDiff(ABC):
@@ -23,6 +27,10 @@ class ModelDiff(ABC):
     @abstractmethod
     def paths(self) -> ModelPathSet:
         raise NotImplementedError()
+
+    def changed_dependencies(self) -> Dependencies:
+        model_type = get_singleton(Model)  # type: ignore[type-abstract]
+        return model_type.encode_dependency_paths(self.paths())
 
     @abstractmethod
     def serialize(self) -> bytes:
@@ -52,6 +60,20 @@ class Model(ABC):
 
     # String identifying the model class
     identifier: str
+
+    @staticmethod
+    def invalidation_keys_are_text() -> bool:
+        """Whether invalidation keys are text rather than binary data."""
+        return True
+
+    @classmethod
+    def encode_dependency_paths(cls, paths: Iterable[ModelPath]) -> Dependencies:
+        """Encode explicit reads. Schema-free models use one bit per full path.
+
+        Models with compact native tracking override this with the same encoder
+        used by their tracked reads and diffs.
+        """
+        return [(path, 1) for path in sorted(set(paths))]
 
     @abstractmethod
     def diff(self, other: Self) -> ModelDiff:
@@ -246,6 +268,12 @@ class ReadOnlyModel[M: Model]:
 
     def clone(self) -> M:
         return self._context.clone()
+
+    def encode_dependency_paths(self, paths: Iterable[ModelPath]) -> Dependencies:
+        return self._context.encode_dependency_paths(paths)
+
+    def invalidation_keys_are_text(self) -> bool:
+        return self._context.invalidation_keys_are_text()
 
     def children(self, obj: ObjectID, kind: Kind) -> ObjectSet:
         return ObjectSet(kind, self._context.children(obj, kind))

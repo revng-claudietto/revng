@@ -193,7 +193,7 @@ class PipeScheduledTask(ScheduledTask):
                     f"{index_deps}"
                 )
             dependencies.extend(
-                (self.node.bindings[index].name, obj, path) for obj, path in index_deps
+                (self.node.bindings[index].name, obj, dependency) for obj, dependency in index_deps
             )
 
         # Check if the pipe output

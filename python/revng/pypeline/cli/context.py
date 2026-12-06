@@ -52,6 +52,8 @@ class ContextObject:
     show_hidden: bool = False
     # If set to true, the user asked for verbose output via `--verbose`
     verbose: bool = False
+    # Options for the optional Task implementation supplied by the pipebox.
+    progress_options: dict[str, Any] = field(default_factory=dict)
     # The configuration for the current pipeline
     configuration: "dict[Pipe | Analysis, str]" = field(default_factory=dict)
     # The configuration for hypercorn

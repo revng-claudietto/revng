@@ -11,6 +11,7 @@
 #include "nanobind/stl/string.h"
 #include "nanobind/stl/vector.h"
 
+#include "llvm/Support/Progress.h"
 #include "llvm/Support/Signals.h"
 
 #include "revng/ADT/SetOperations.h"
@@ -19,8 +20,46 @@
 #include "revng/PipeboxCommon/Helpers/Python/Registry.h"
 #include "revng/PipeboxCommon/Model.h"
 #include "revng/Support/InitRevng.h"
+#include "revng/Support/Progress.h"
 
 namespace {
+
+class PythonTask : public llvm::Task {
+private:
+  uint64_t Thread = llvm::get_threadid();
+
+  llvm::Error checkCurrent() {
+    if (Thread != llvm::get_threadid())
+      return revng::createError("Task must stay on its creating thread");
+    if (stack().Tasks.empty() or stack().Tasks.back() != this)
+      return revng::createError("Task scopes must be nested");
+    return llvm::Error::success();
+  }
+
+public:
+  PythonTask(std::optional<int64_t> Steps, const std::string &Name) :
+    llvm::Task(Steps, Name) {}
+
+  llvm::Error advance(const std::string &Name, bool SingleSubtask) {
+    if (completed())
+      return revng::createError("Cannot advance a completed task");
+    if (auto E = checkCurrent())
+      return E;
+    if (totalSteps() and stepIndex() + 1 >= *totalSteps())
+      return revng::createError("Task has no remaining steps");
+    llvm::Task::advance(Name, SingleSubtask);
+    return llvm::Error::success();
+  }
+
+  llvm::Error complete() {
+    if (not completed()) {
+      if (auto E = checkCurrent())
+        return E;
+      llvm::Task::complete();
+    }
+    return llvm::Error::success();
+  }
+};
 
 // The registry owns the actual Logger and its name. Python handles may be
 // collected freely without leaving dangling pointers in the native registry.
@@ -187,6 +226,36 @@ NB_MODULE(_pipebox, m) {
   };
   m.def("initialize", Initialize);
 
+  auto CreateTask = [](PythonTask *Self,
+                       std::optional<int64_t> Steps,
+                       const std::string &Name) -> llvm::Error {
+    if (Steps and *Steps < 0)
+      return revng::createError("total_steps must be nonnegative");
+    new (Self) PythonTask(Steps, Name);
+    return llvm::Error::success();
+  };
+  auto TaskBase = importObject("revng.pypeline.utils.progress.Task");
+  nanobind::class_<PythonTask>(m, "Task", TaskBase)
+    .def("__init__", CreateTask, "total_steps"_a, "name"_a = "")
+    .def("name", &PythonTask::name)
+    .def("step_name", &PythonTask::stepName)
+    .def("step_index", &PythonTask::stepIndex)
+    .def("total_steps", &PythonTask::totalSteps)
+    .def("completed", &PythonTask::completed)
+    .def("advance",
+         &PythonTask::advance,
+         "name"_a = "",
+         "single_subtask"_a = false)
+    .def("complete", &PythonTask::complete)
+    .def_static("configure",
+                &revng::configureProgress,
+                "trace"_a = "",
+                "progress"_a = false,
+                "progress_plain"_a = false,
+                "high_resolution_memory_tracing"_a = false,
+                "memory_profiler_interval"_a = nanobind::none())
+    .def_static("close_trace", &revng::closeProgressTrace);
+
   auto LoggerBase = importObject("revng.pypeline.utils.logger.Logger");
   nanobind::class_<PythonLogger>(m, "Logger", LoggerBase)
     .def(nanobind::init<const std::string &, bool>(),
@@ -202,7 +271,14 @@ NB_MODULE(_pipebox, m) {
       L.Log << Message << LogTerminator{ "", 0 };
     });
 
-  m.def("instrumentation_arguments", &Logger::nativeArguments);
+  auto InstrumentationArguments = [](std::optional<std::string> TracePath) {
+    auto Result = revng::progressArguments(TracePath);
+    append(Logger::nativeArguments(), Result);
+    return Result;
+  };
+  m.def("instrumentation_arguments",
+        InstrumentationArguments,
+        "trace_path"_a = nanobind::none());
 
   // Register the Buffer class
   nanobind::class_<revng::pypeline::Buffer>(m, "Buffer")

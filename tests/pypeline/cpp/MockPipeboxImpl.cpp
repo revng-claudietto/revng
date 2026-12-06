@@ -8,6 +8,7 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/Progress.h"
 
 #include "revng/PipeboxCommon/Helpers/PipeRunPipes/Helpers.h"
 #include "revng/PipeboxCommon/Model.h"
@@ -133,6 +134,8 @@ CreateEntryPipe::run(const Model &TheModel,
                      const revng::pypeline::Request &Outgoing,
                      llvm::StringRef Configuration,
                      RootStringContainer &Container) {
+  llvm::Task Progress(1, "Create entry");
+  Progress.advance("Populate container");
   revng_log(InstrumentationLogger, "Native pipe diagnostic");
   revng_assert(Outgoing.size() == 1);
   revng_assert(Outgoing[0].size() == 1);

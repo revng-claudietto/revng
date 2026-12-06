@@ -212,3 +212,14 @@ def test_named_debug_logger(runner: CliRunner):
         assert result.stdout == ""
     finally:
         pypeline_logger.debug = False
+
+
+@setup_env
+def test_unsupported_progress(runner: CliRunner):
+    result = runner.invoke(
+        pype,
+        ["--trace=trace.json", "pipeline", "run-pipe", "GeneratorPipe", "model.yml", "out"],
+        obj=ContextObject.make(pipebox_args=["first pipebox arg", "second pipebox arg"]),
+    )
+    assert result.exit_code == 1
+    assert "This pipebox does not implement progress reporting" in result.stderr

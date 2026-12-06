@@ -14,6 +14,7 @@ extern "C" {
 #include <fstream>
 
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/JSON.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Mutex.h"
 #include "llvm/Support/Progress.h"
@@ -22,6 +23,7 @@ extern "C" {
 #include "revng/Support/Assert.h"
 #include "revng/Support/Debug.h"
 #include "revng/Support/Error.h"
+#include "revng/Support/Progress.h"
 
 using namespace llvm::cl;
 
@@ -59,6 +61,9 @@ static opt<std::chrono::milliseconds,
 
 static void destroyTraceProgressListener(void *OpaqueListener);
 
+class TraceProgressListener;
+static std::vector<TraceProgressListener *> TraceListeners;
+
 class TraceProgressListener : public llvm::ProgressListener {
 private:
   std::error_code EC;
@@ -77,10 +82,14 @@ public:
   TraceProgressListener(llvm::StringRef OutputPath) : Output(OutputPath, EC) {
     revng_assert(!EC);
     Output << "[\n";
+    TraceListeners.push_back(this);
     llvm::sys::AddSignalHandler(destroyTraceProgressListener, this);
   }
 
-  ~TraceProgressListener() override { close("Graceful exit"); }
+  ~TraceProgressListener() override {
+    close("Graceful exit");
+    std::erase(TraceListeners, this);
+  }
 
 public:
   void close(llvm::StringRef ExitReason) {
@@ -95,11 +104,15 @@ public:
 public:
   void handleNewTask(const llvm::Task *T) override {
     llvm::sys::ScopedLock Lock(OutputMutex);
+    if (Closed)
+      return;
     emitEvent(T->name(), "task", "B");
   }
 
   void handleTaskCompleted(const llvm::Task *T) override {
     llvm::sys::ScopedLock Lock(OutputMutex);
+    if (Closed)
+      return;
     if (T->stepIndex() != -1) {
       emitEvent(T->stepName(), "task", "E");
     }
@@ -109,6 +122,8 @@ public:
   void handleTaskAdvancement(const llvm::Task *T,
                              llvm::StringRef PreviousStepName) override {
     llvm::sys::ScopedLock Lock(OutputMutex);
+    if (Closed)
+      return;
     if (T->stepIndex() != 0)
       emitEvent(PreviousStepName, "task", "E");
     emitEvent(T->stepName(), "task", "B");
@@ -127,12 +142,12 @@ private:
                  llvm::StringRef Category,
                  llvm::StringRef Phase) {
     Output << "{";
-    Output << "\"name\": \"" << Name.str() << "\", ";
+    Output << "\"name\": " << llvm::json::Value(Name) << ", ";
     Output << "\"cat\": \"" << Category.str() << "\", ";
     Output << "\"ph\": \"" << Phase.str() << "\", ";
     Output << "\"ts\": " << getTimestamp() << ", ";
     Output << "\"pid\": " << getpid() << ", ";
-    Output << "\"tid\": " << getpid();
+    Output << "\"tid\": " << llvm::get_threadid();
     Output << "}";
     if (EmitTrailingComma)
       Output << ",";
@@ -322,8 +337,8 @@ public:
     struct winsize Winsize {};
     // TODO: it might not be stderr
     int Result = ioctl(fileno(stderr), TIOCGWINSZ, &Winsize);
-    revng_assert(Result != -1);
-    TerminalSize = Winsize.ws_col;
+    if (Result != -1 and Winsize.ws_col > 3)
+      TerminalSize = Winsize.ws_col;
 #endif
 
     revng_assert(Stack.Tasks.size() == StartTimes.size());
@@ -338,7 +353,8 @@ public:
 
     if (Stack.Tasks[LastIndex]->completed()) {
       Advancements[LastIndex] = 1.0;
-    } else if (Stack.Tasks[LastIndex]->totalSteps()) {
+    } else if (Stack.Tasks[LastIndex]->totalSteps()
+               and *Stack.Tasks[LastIndex]->totalSteps() != 0) {
       float Index = StepIndex(Stack.Tasks[LastIndex]);
       Advancements[LastIndex] = Index / *Stack.Tasks[LastIndex]->totalSteps();
     }
@@ -475,3 +491,52 @@ static auto RegisterProgressPlain = callback([](const bool &Value) {
 });
 
 static opt<bool> ProgressPlain("progress-plain", RegisterProgressPlain);
+
+llvm::Error revng::configureProgress(const std::string &Trace,
+                                     bool Progress,
+                                     bool Plain,
+                                     bool HighResolution,
+                                     std::optional<uint64_t> MemoryInterval) {
+  if (not Trace.empty() and Trace != TraceProgress) {
+    // Validate the path before the listener's assert, so Python gets an error.
+    std::error_code EC;
+    llvm::raw_fd_ostream Check(Trace, EC);
+    if (EC)
+      return llvm::errorCodeToError(EC);
+    Check.close();
+    // Assignment invokes the same callback as the command-line parser.
+    TraceProgress = Trace;
+  }
+  if (Progress and not ProgressBars)
+    ProgressBars = true;
+  if (Plain and not ProgressPlain)
+    ProgressPlain = true;
+  HighResolutionMemory = HighResolutionMemory or HighResolution;
+  if (MemoryInterval)
+    MemoryProfilerInterval = std::chrono::milliseconds{ *MemoryInterval };
+  return llvm::Error::success();
+}
+
+void revng::closeProgressTrace() {
+  for (auto *Listener : TraceListeners)
+    Listener->close("Graceful exit");
+}
+
+std::vector<std::string>
+revng::progressArguments(std::optional<std::string> TracePath) {
+  std::vector<std::string> Result;
+  auto Trace = TracePath.value_or(TraceProgress);
+  if (not Trace.empty())
+    Result.push_back("--trace=" + Trace);
+  if (ProgressBars)
+    Result.push_back("--progress");
+  if (ProgressPlain)
+    Result.push_back("--progress-plain");
+  if (HighResolutionMemory)
+    Result.push_back("--high-resolution-memory-tracing");
+  if (MemoryProfilerInterval != std::chrono::milliseconds{ 100 })
+    Result
+      .push_back("--memory-profiler-interval="
+                 + std::to_string(MemoryProfilerInterval.getValue().count()));
+  return Result;
+}

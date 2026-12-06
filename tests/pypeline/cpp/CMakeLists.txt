@@ -92,3 +92,17 @@ set_tests_properties(
   PROPERTIES
     LABELS "pypeline;test" ENVIRONMENT
     "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH}:$ENV{PYTHONPATH}")
+
+revng_add_test(
+  NAME
+  pypeline-instrumentation-test
+  COMMAND
+  "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/instrumentation.py"
+  "$<TARGET_FILE:mockPipebox>"
+  "$<TARGET_FILE:pypeline-run-pipe>")
+set_tests_properties(
+  pypeline-instrumentation-test
+  PROPERTIES
+    LABELS "pypeline;test" ENVIRONMENT
+    "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH}:$ENV{PYTHONPATH}")

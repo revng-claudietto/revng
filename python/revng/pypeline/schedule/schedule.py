@@ -20,6 +20,7 @@ from revng.pypeline.task.savepoint import SavePoint
 from revng.pypeline.task.task import TaskArgumentAccess
 from revng.pypeline.utils import PypelineException
 from revng.pypeline.utils.logger import pypeline_logger
+from revng.pypeline.utils.progress import task as progress_task
 
 from .scheduled_task import PipeScheduledTask, SavepointScheduledTask, ScheduledTask
 
@@ -104,15 +105,17 @@ class Schedule:
         return graph
 
     def run(self, runner_context: RunnerContext = RunnerContext()) -> ContainerSet:
-        for task in self.tasks:
-            if isinstance(task.node.task, Pipe):
-                try:
-                    task.node.task.check_precondition(self.model)
-                # TODO: eventually the pipe will raise `PypelineException` directly
-                except RuntimeError as e:
-                    raise PypelineException(
-                        f"Preconditions were not met for pipe {task.node.task.name}: {e}"
-                    )
+        with progress_task(len(self.tasks), "Check pipe preconditions") as progress:
+            for task in self.tasks:
+                progress.advance(task.node.task.name)
+                if isinstance(task.node.task, Pipe):
+                    try:
+                        task.node.task.check_precondition(self.model)
+                    # TODO: eventually the pipe will raise `PypelineException` directly
+                    except RuntimeError as e:
+                        raise PypelineException(
+                            f"Preconditions were not met for pipe {task.node.task.name}: {e}"
+                        )
 
         # Notify the tasks which containers are going to be discardable
         self._identify_discardable_containers()
@@ -126,17 +129,19 @@ class Schedule:
 
         ready: ScheduledTask | None = self._pick_task()
 
-        while ready is not None:
-            pypeline_logger.debug_log(f"Running {ready.node.task.name}")
+        with progress_task(len(self.tasks), "Run pipeline") as progress:
+            while ready is not None:
+                progress.advance(ready.node.task.name)
+                pypeline_logger.debug_log(f"Running {ready.node.task.name}")
 
-            ready.run(working_containers, runner_context)
+                ready.run(working_containers, runner_context)
 
-            for declaration, container in sorted(
-                working_containers.items(), key=lambda item: item[0].name
-            ):
-                pypeline_logger.debug_log(f"  {declaration.name}: {str(container.objects())}")
+                for declaration, container in sorted(
+                    working_containers.items(), key=lambda item: item[0].name
+                ):
+                    pypeline_logger.debug_log(f"  {declaration.name}: {str(container.objects())}")
 
-            ready = self._pick_task()
+                ready = self._pick_task()
 
         return working_containers
 

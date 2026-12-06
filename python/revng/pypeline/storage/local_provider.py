@@ -31,6 +31,7 @@ from revng.pypeline.utils import Locked, crypto_hash
 from revng.pypeline.utils.db_migrator import DBMigrator
 from revng.pypeline.utils.logger import pypeline_logger
 from revng.pypeline.utils.pipeline import get_pipeline_description
+from revng.pypeline.utils.progress import task as progress_task
 from revng.pypeline.utils.registry import get_singleton
 
 from .file_provider import FileRequest
@@ -538,7 +539,8 @@ class LocalStorageProvider(StorageProvider):
         dependencies: list[PipeDependencies],
         objects: Mapping[ContainerLocation, Mapping[ObjectID, Buffer]],
     ) -> None:
-        with self._cursor() as cursor:
+        with progress_task(5, "Store objects") as progress, self._cursor() as cursor:
+            progress.advance("Collect dependencies")
             # Coalesce masks before SQL and resolve each owner once per batch.
             owners: dict[tuple[int, int, str, str, bytes], dict[DependencyKey, int]] = {}
             for dependency in dependencies:
@@ -556,6 +558,7 @@ class LocalStorageProvider(StorageProvider):
 
             # Intern keys once per batch. Dictionary entries live until the
             # cache is pruned, so invalidation needs no reference counting.
+            progress.advance("Intern dependency keys")
             cursor.execute("DELETE FROM incoming_dependency_keys")
             cursor.executemany(
                 "INSERT INTO incoming_dependency_keys VALUES (?)",
@@ -572,6 +575,7 @@ class LocalStorageProvider(StorageProvider):
             key_ids = dict(cursor.fetchall())
             cursor.execute("DELETE FROM incoming_dependency_keys")
 
+            progress.advance("Store dependency masks")
             for owner, masks in owners.items():
                 cursor.execute(
                     "INSERT INTO dependency_owners(savepoint_id_start, savepoint_id_end, "
@@ -585,6 +589,7 @@ class LocalStorageProvider(StorageProvider):
                     ((owner_id, key_ids[key], mask) for key, mask in masks.items()),
                 )
 
+            progress.advance("Store custom dependencies")
             for dependency in dependencies:
                 # Save custom dependencies
                 cursor.executemany(
@@ -603,6 +608,7 @@ class LocalStorageProvider(StorageProvider):
                 )
 
             # Save objects
+            progress.advance("Store object contents")
             for location, objects_set in objects.items():
                 cursor.executemany(
                     PUT_QUERY,
@@ -633,7 +639,8 @@ class LocalStorageProvider(StorageProvider):
         table_uuid = uuid4().hex
         # The result that will be returned by this function
         invalidated: InvalidatedObjects = defaultdict(set)
-        with self._cursor() as cursor:
+        with progress_task(4, "Invalidate objects") as progress, self._cursor() as cursor:
+            progress.advance("Prepare changed dependencies")
             # Create the required tables for invalidations, all prefixed with
             # UUID, these are:
             # * model_dependencies_{UUID}: input `model_dependencies`
@@ -668,12 +675,15 @@ class LocalStorageProvider(StorageProvider):
             # Run the actual invalidation (see comment above the
             # `INVALIDATE_QUERY` for an explanation of how it selects the
             # objects to remove)
+            progress.advance("Select affected objects")
             cursor.executescript(
                 INVALIDATE_QUERY.format(objectid_mask=_OBJECTID_MASK, uuid=table_uuid)
             )
+            progress.advance("Delete dependency rows")
             self._delete_dependencies(cursor, table_uuid)
             # Due to a limitation of sqlite3 only `execute` returns rows,
             # whereas executescript does not
+            progress.advance("Delete object contents")
             cursor.execute(INVALIDATE_QUERY_2.format(uuid=table_uuid))
             # Read the returned rows (the invalidated objects) and insert them
             # into the `invalidated` dictionary

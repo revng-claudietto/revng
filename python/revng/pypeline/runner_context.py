@@ -21,6 +21,7 @@ from revng.pypeline.task.task import TaskArgumentAccess
 from revng.pypeline.utils import PypelineException
 from revng.pypeline.utils.logger import pypeline_logger
 from revng.pypeline.utils.naming import normalize_flag
+from revng.pypeline.utils.progress import task as progress_task
 from revng.pypeline.utils.registry import get_singleton
 
 # Function defined by the pipebox that transforms the command-line before
@@ -223,27 +224,28 @@ exec \\
         outgoing: list[ObjectSet],
         configuration: Configuration,
     ) -> PipeDependencies:
-        if self.use_system:
-            temp_dir_path = self._get_directory(pipe.name)
+        with progress_task(None, f"Pipe {pipe.name}"):
+            if self.use_system:
+                temp_dir_path = self._get_directory(pipe.name)
 
-            self._pipe_prepare_debug_directory(
-                temp_dir_path, pipe, model, file_provider, containers
-            )
-            cmd = self._pipe_construct_cmd(temp_dir_path, pipe, outgoing, configuration)
+                self._pipe_prepare_debug_directory(
+                    temp_dir_path, pipe, model, file_provider, containers
+                )
+                cmd = self._pipe_construct_cmd(temp_dir_path, pipe, outgoing, configuration)
 
-            self._run_command(temp_dir_path, cmd)
+                self._run_command(temp_dir_path, cmd)
 
-            return self._pipe_load_results(temp_dir_path, pipe, containers)
-        else:
-            model.enable_caching()
-            return pipe.run(
-                file_provider=file_provider,
-                model=model,
-                containers=containers,
-                incoming=incoming,
-                outgoing=outgoing,
-                configuration=configuration,
-            )
+                return self._pipe_load_results(temp_dir_path, pipe, containers)
+            else:
+                model.enable_caching()
+                return pipe.run(
+                    file_provider=file_provider,
+                    model=model,
+                    containers=containers,
+                    incoming=incoming,
+                    outgoing=outgoing,
+                    configuration=configuration,
+                )
 
     def run_analysis(
         self,
@@ -253,59 +255,60 @@ exec \\
         incoming: list[ObjectSet],
         configuration: str,
     ) -> Model:
-        if self.use_system:
-            temp_dir_path = self._get_directory(analysis.name)
-            model_type = get_singleton(Model)  # type: ignore[type-abstract]
-            model_name = model_type.model_name()
+        with progress_task(None, f"Analysis {analysis.name}"):
+            if self.use_system:
+                temp_dir_path = self._get_directory(analysis.name)
+                model_type = get_singleton(Model)  # type: ignore[type-abstract]
+                model_name = model_type.model_name()
 
-            cmd = ["pype", "pipeline", "run-analysis", analysis.name]
-            if configuration != "":
-                configuration_path = temp_dir_path / "configuration.yml"
-                configuration_path.write_text(configuration)
-                cmd += ["--configuration", str(configuration_path)]
-            output_model_path = temp_dir_path / ("output_" + model_name)
-            cmd += ["-o", str(output_model_path)]
+                cmd = ["pype", "pipeline", "run-analysis", analysis.name]
+                if configuration != "":
+                    configuration_path = temp_dir_path / "configuration.yml"
+                    configuration_path.write_text(configuration)
+                    cmd += ["--configuration", str(configuration_path)]
+                output_model_path = temp_dir_path / ("output_" + model_name)
+                cmd += ["-o", str(output_model_path)]
 
-            # Serialize the model
-            model_path = temp_dir_path / model_name
-            model_path.write_bytes(model.serialize())
-            cmd_epilogue = [str(model_path)]
+                # Serialize the model
+                model_path = temp_dir_path / model_name
+                model_path.write_bytes(model.serialize())
+                cmd_epilogue = [str(model_path)]
 
-            # For each argument, serialize its contents and append the requests
-            # to the CLI
-            for index, argument in enumerate(analysis.signature()):
-                arg_name = normalize_flag(argument.name)
-                output_path = temp_dir_path / f"{arg_name}.tar"
-                containers[index].to_file(output_path, container_format=ContainerFormat.TAR)
-                cmd_epilogue.append(str(output_path))
+                # For each argument, serialize its contents and append the requests
+                # to the CLI
+                for index, argument in enumerate(analysis.signature()):
+                    arg_name = normalize_flag(argument.name)
+                    output_path = temp_dir_path / f"{arg_name}.tar"
+                    containers[index].to_file(output_path, container_format=ContainerFormat.TAR)
+                    cmd_epilogue.append(str(output_path))
 
-                argument_requests = incoming[index]
-                if len(argument_requests) > 0:
-                    cmd += [
-                        f"--{arg_name}-objects",
-                        ",".join(x.serialize() for x in argument_requests),
-                    ]
+                    argument_requests = incoming[index]
+                    if len(argument_requests) > 0:
+                        cmd += [
+                            f"--{arg_name}-objects",
+                            ",".join(x.serialize() for x in argument_requests),
+                        ]
 
-            self._run_command(temp_dir_path, [*cmd, *cmd_epilogue])
+                self._run_command(temp_dir_path, [*cmd, *cmd_epilogue])
 
-            with open(output_model_path, "rb") as f:
-                new_model = model_type.deserialize(f.read())[0]
-        else:
-            # The analysis modifies the model, but we need to invalidate
-            # the changes, so we make a clone of the model.
-            # This also allows to keep the original model intact
-            # in case the analysis fails
-            new_model = model.clone()
-            new_model.disable_caching()
-            try:
-                analysis.run(
-                    model=new_model,
-                    containers=containers,
-                    incoming=incoming,
-                    configuration=configuration,
-                )
-            # TODO: eventually the pipe will raise `PypelineException` directly
-            except RuntimeError as e:
-                raise PypelineException(f"Analysis {analysis.name} failed to run: {e}")
+                with open(output_model_path, "rb") as f:
+                    new_model = model_type.deserialize(f.read())[0]
+            else:
+                # The analysis modifies the model, but we need to invalidate
+                # the changes, so we make a clone of the model.
+                # This also allows to keep the original model intact
+                # in case the analysis fails
+                new_model = model.clone()
+                new_model.disable_caching()
+                try:
+                    analysis.run(
+                        model=new_model,
+                        containers=containers,
+                        incoming=incoming,
+                        configuration=configuration,
+                    )
+                # TODO: eventually the pipe will raise `PypelineException` directly
+                except RuntimeError as e:
+                    raise PypelineException(f"Analysis {analysis.name} failed to run: {e}")
 
-        return new_model
+            return new_model

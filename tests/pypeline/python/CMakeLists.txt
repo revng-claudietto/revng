@@ -15,7 +15,8 @@ revng_add_test(
   --rootdir
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_all.py"
-  "${CMAKE_CURRENT_SOURCE_DIR}/test_loggers.py")
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_loggers.py"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_progress.py")
 set_tests_properties(
   test_pypeline
   PROPERTIES

@@ -27,7 +27,8 @@ from revng.pypeline.task.task import TaskArgument
 from revng.pypeline.utils.logger import pypeline_logger
 from revng.pypeline.utils.naming import normalize_flag, normalize_pos_arg_name
 from revng.pypeline.utils.naming import normalize_whitespace
-from revng.pypeline.utils.registry import get_registry
+from revng.pypeline.utils.progress import Task
+from revng.pypeline.utils.registry import get_registry, get_singleton
 
 T = TypeVar("T")
 
@@ -424,6 +425,14 @@ def load_pipebox(ctx: ClickContext):
     ctx.obj.pipebox = pipebox
     initialize_args = ctx.obj.pipebox_args if not is_autocomplete else []
     _call_pipebox_initialize(pipebox, ctx.obj.pipebox_path, initialize_args)
+    if not is_autocomplete:
+        task_type = get_singleton(Task)
+        ctx.find_root().call_on_close(task_type.close_trace)
+        if ctx.obj.progress_options:
+            try:
+                task_type.configure(**ctx.obj.progress_options)
+            except (ValueError, RuntimeError) as error:
+                raise click.ClickException(str(error)) from error
 
 
 def load_pipeline(ctx: ClickContext):

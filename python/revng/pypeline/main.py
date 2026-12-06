@@ -117,8 +117,26 @@ def _version_callback(ctx: ClickContext, param, value: bool):
     help="Display version information and exit.",
 )
 @click.option("--debug-log", multiple=True, metavar="NAME", help="Enable a named debug logger.")
+@click.option("--trace", type=click.Path(dir_okay=False), help="Write a Perfetto JSON trace.")
+@click.option("--progress", is_flag=True, help="Show terminal progress bars.")
+@click.option("--progress-plain", is_flag=True, help="Print progress to stderr.")
+@click.option("--high-resolution-memory-tracing", is_flag=True, help="Trace precise RSS values.")
+@click.option(
+    "--memory-profiler-interval",
+    type=click.IntRange(min=0),
+    help="Minimum interval between memory trace events, in milliseconds (default: 100).",
+)
 @pass_context
-def pype(ctx: ClickContext, verbose: bool, debug_log: tuple[str, ...]) -> None:
+def pype(
+    ctx: ClickContext,
+    verbose: bool,
+    debug_log: tuple[str, ...],
+    trace: str | None,
+    progress: bool,
+    progress_plain: bool,
+    high_resolution_memory_tracing: bool,
+    memory_profiler_interval: int | None,
+) -> None:
     ctx.obj.verbose = verbose
 
     # Enable debug logging for pypeline if requested
@@ -127,6 +145,17 @@ def pype(ctx: ClickContext, verbose: bool, debug_log: tuple[str, ...]) -> None:
 
     enable_debug_logs(debug_log)
     initialize_standard_logging()
+    ctx.obj.progress_options = {
+        key: value
+        for key, value in {
+            "trace": str(Path(trace).resolve()) if trace else None,
+            "progress": progress or None,
+            "progress_plain": progress_plain or None,
+            "high_resolution_memory_tracing": high_resolution_memory_tracing or None,
+            "memory_profiler_interval": memory_profiler_interval,
+        }.items()
+        if value is not None
+    }
 
     # Avoid initializing the pipebox if we are in auto-complete mode
     if detect_autocomplete(ctx):

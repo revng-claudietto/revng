@@ -67,6 +67,11 @@ def argv_hook(input_: list[str]):
     # Preserve the selected representation in subprocesses and reproducers.
     instrumentation = _module.instrumentation_arguments()
     python_logging = [arg for arg in debug_log_arguments() if arg not in instrumentation]
+    # Each reproducer runs in its own directory. Keep its trace beside it,
+    # rather than truncating the trace of the parent Python process.
+    instrumentation = [
+        "--trace=trace.json" if arg.startswith("--trace=") else arg for arg in instrumentation
+    ]
     key_mode = "path" if _module.Model.invalidation_keys_are_text() else "hash"
     input_ = [*input_, "--", f"--dependency-keys={key_mode}", *instrumentation]
 

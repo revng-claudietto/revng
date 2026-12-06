@@ -39,6 +39,7 @@ from revng.pypeline.task.pipe import Pipe
 from revng.pypeline.task.requests import Requests
 from revng.pypeline.task.task import TaskArgumentAccess
 from revng.pypeline.utils.logger import pypeline_logger
+from revng.pypeline.utils.progress import task as progress_task
 from revng.pypeline.utils.registry import get_singleton
 from revng.support import get_root
 
@@ -93,24 +94,26 @@ def handle_analysis_argument(
             if analysis_name not in pipeline.analyses:
                 raise click.UsageError(f"Analysis {analysis_name} does not exist")
 
-        for analysis_name in analyses_list:
-            incoming = Requests()
-            for container_decl in pipeline.analyses[analysis_name].bindings:
-                incoming[container_decl] = compute_objects(
-                    model=ReadOnlyModel(model),
-                    arg_name=container_decl.name,
-                    kind=container_decl.container_type.kind,
-                    kwargs={},
-                )
+        with progress_task(len(analyses_list), "Run analyses") as progress:
+            for analysis_name in analyses_list:
+                progress.advance(analysis_name)
+                incoming = Requests()
+                for container_decl in pipeline.analyses[analysis_name].bindings:
+                    incoming[container_decl] = compute_objects(
+                        model=ReadOnlyModel(model),
+                        arg_name=container_decl.name,
+                        kind=container_decl.container_type.kind,
+                        kwargs={},
+                    )
 
-            model, _ = pipeline.run_analysis(
-                model=ReadOnlyModel(model),
-                analysis_name=analysis_name,
-                requests=incoming,
-                configuration=configuration,
-                storage_provider=storage_provider,
-                runner_context=runner_context,
-            )
+                model, _ = pipeline.run_analysis(
+                    model=ReadOnlyModel(model),
+                    analysis_name=analysis_name,
+                    requests=incoming,
+                    configuration=configuration,
+                    storage_provider=storage_provider,
+                    runner_context=runner_context,
+                )
     else:
         analysis_list = pipeline.analysis_lists["initial-auto-analysis"]
         model, _ = pipeline.run_analysis_list(
@@ -390,6 +393,9 @@ def _generate_native_arguments(ctx):
     native_libraries: list[Path] = ctx.obj.pipebox._native_libraries
     key_mode = "path" if ctx.obj.pipebox._module.Model.invalidation_keys_are_text() else "hash"
     instrumentation = ctx.obj.pipebox._module.instrumentation_arguments()
+    # This command replaces the Python process. The native tool takes over
+    # tracing, so finish the Python stream before it reopens the same path.
+    ctx.obj.pipebox._module.Task.close_trace()
     return [
         *[f"-load={p.resolve()!s}" for p in native_libraries],
         f"--dependency-keys={key_mode}",

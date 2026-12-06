@@ -7,6 +7,7 @@ bool init_unit_test();
 #include "boost/test/unit_test.hpp"
 
 #include "revng/Model/Binary.h"
+#include "revng/Model/Dependencies.h"
 #include "revng/Model/GlobalVariableBuilder.h"
 #include "revng/Model/Pass/AllPasses.h"
 #include "revng/Model/Processing.h"
@@ -15,10 +16,12 @@ bool init_unit_test();
 #include "revng/Support/YAMLTraits.h"
 #include "revng/TupleTree/DiffError.h"
 #include "revng/TupleTree/Introspection.h"
-#include "revng/TupleTree/Tracking.h"
+#include "revng/TupleTree/TrackingImpl.h"
 #include "revng/TupleTree/TupleTreeDiff.h"
 #include "revng/TupleTree/VisitsImpl.h"
 #include "revng/UnitTestHelpers/UnitTestHelpers.h"
+
+#include "lib/Model/DependencyField.h"
 
 using namespace model;
 
@@ -734,4 +737,132 @@ BOOST_AUTO_TEST_CASE(DiffPathsShouldMentionTheAddedAttribute) {
   std::set<std::string> Paths = diff(Before, After).paths();
   BOOST_TEST(Paths.contains("/Functions/0x1000:Code_arm/Attributes"));
   BOOST_TEST(Paths.contains("/Functions/0x1000:Code_arm/Attributes/NoReturn"));
+}
+
+namespace {
+
+struct DependencyOracle {
+public:
+  ReadFields Paths;
+  revng::DependencyCollector Compact;
+
+public:
+  explicit DependencyOracle(revng::DependencyKeyKind Kind) : Compact(Kind) {}
+
+public:
+  void read(const TupleTreePath &Path) {
+    Paths.read(Path);
+    Compact.read(Path);
+  }
+  void exact(const TupleTreePath &Path) {
+    Paths.exact(Path);
+    Compact.exact(Path);
+  }
+};
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(CompactDependenciesMatchTrackedPaths) {
+  using namespace revng;
+  for (auto Kind : { DependencyKeyKind::Hash, DependencyKeyKind::Path }) {
+    model::Binary Binary;
+    Binary.Functions().insert(Function(ARM1000));
+    const auto &Const = Binary;
+    Tracking::clearAndResume(Binary);
+    const auto &F = Const.Functions().at(ARM1000);
+    F.Name();
+    F.Comment();
+    F.Attributes().contains(model::FunctionAttribute::NoReturn);
+    Const.Functions().tryGet(ARM2000);
+    Const.Functions().tryGet(MetaAddress::invalid());
+    Const.Segments().begin();
+
+    DependencyOracle Oracle(Kind);
+    Tracking::collect(Binary, Oracle);
+    DependencyCollector Expected(Kind);
+    for (const auto &Path : Oracle.Paths.Read)
+      Expected.read(Path);
+    for (const auto &Path : Oracle.Paths.ExactVectors)
+      Expected.read(Path);
+    BOOST_CHECK(Oracle.Compact.take() == Expected.take());
+
+    // Collect clears the current scope; push/pop must not leak inner reads.
+    DependencyCollector Empty(Kind);
+    Tracking::collect(Binary, Empty);
+    BOOST_CHECK(Empty.take().empty());
+    Tracking::push(Binary);
+    Const.Functions().at(ARM1000).Comment();
+    Tracking::pop(Binary);
+    Tracking::collect(Binary, Empty);
+    BOOST_CHECK(Empty.take().empty());
+  }
+}
+
+BOOST_AUTO_TEST_CASE(CompactDependencyKeysSeparateStructsAndMembership) {
+  using namespace revng;
+  std::vector<std::string> Paths = {
+    "/Functions/0x1000:Code_arm/Name",
+    "/Functions/0x1000:Code_arm/Comment",
+    "/Functions/0x2000:Code_arm/Name",
+    "/Functions/0x1000:Code_arm",
+    "/Functions/0x1000:Code_arm/Attributes/NoReturn",
+    "/Functions/0x1000:Code_arm/CallSitePrototypes/0x2000:Code_arm/Prototype",
+    "/TypeDefinitions/1-StructDefinition/StructDefinition::Name",
+    "/TypeDefinitions/1-StructDefinition/StructDefinition::Size",
+    "/TypeDefinitions/1-StructDefinition/StructDefinition::Fields/0/Name",
+  };
+  for (auto Kind : { DependencyKeyKind::Hash, DependencyKeyKind::Path }) {
+    std::vector<ModelDependency> Encoded;
+    for (const auto &String : Paths) {
+      auto Path = stringAsPath<model::Binary>(String);
+      BOOST_REQUIRE_MESSAGE(Path.has_value(), String);
+      Encoded.push_back(encodeDependencyPath(*Path, Kind));
+      if (Kind == DependencyKeyKind::Hash)
+        BOOST_CHECK(std::holds_alternative<DependencyHash>(Encoded.back().Key));
+      else {
+        BOOST_REQUIRE(std::holds_alternative<std::string>(Encoded.back().Key));
+        BOOST_CHECK(stringAsPath<model::Binary>(std::get<std::string>(Encoded
+                                                                        .back()
+                                                                        .Key))
+                      .has_value());
+      }
+    }
+    BOOST_CHECK(Encoded[0].Key == Encoded[1].Key);
+    BOOST_CHECK_EQUAL(Encoded[0].Mask & Encoded[1].Mask, 0U);
+    BOOST_CHECK(Encoded[6].Key == Encoded[7].Key);
+    BOOST_CHECK_EQUAL(Encoded[6].Mask & Encoded[7].Mask, 0U);
+    for (size_t I : { 2, 3, 4, 5, 6, 8 })
+      BOOST_CHECK(Encoded[0].Key != Encoded[I].Key);
+    BOOST_CHECK(Encoded[6].Key != Encoded[8].Key);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(CompactDependencyKeysPreserveScalarComponents) {
+  using namespace revng;
+  using namespace MetaAddressType;
+  std::set<DependencyKey> Keys;
+  for (const auto &Address : { MetaAddress(0x1000, Code_arm),
+                               MetaAddress(0x2000, Code_arm),
+                               MetaAddress(0x1000, Code_arm_thumb),
+                               MetaAddress(0x1000, Code_arm, 1),
+                               MetaAddress(0x1000, Code_arm, 0, 1),
+                               MetaAddress::invalid() }) {
+    TupleTreePath Path;
+    Path.push_back(size_t(TupleLikeTraits<model::Binary>::Fields::Functions));
+    Path.push_back(Address);
+    auto Encoded = encodeDependencyPath(Path, DependencyKeyKind::Hash);
+    BOOST_CHECK(Keys.insert(Encoded.Key).second);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(CompactDependencyMaskWordBoundary) {
+  auto First = revng::detail::dependencyField(0);
+  auto LastInWord = revng::detail::dependencyField(62);
+  auto NextWord = revng::detail::dependencyField(63);
+  BOOST_CHECK_EQUAL(First.first, 0U);
+  BOOST_CHECK_EQUAL(First.second, 1U);
+  BOOST_CHECK_EQUAL(LastInWord.first, First.first);
+  BOOST_CHECK_EQUAL(LastInWord.second, uint64_t(1) << 62);
+  BOOST_CHECK_EQUAL(NextWord.first, 63U);
+  BOOST_CHECK_EQUAL(NextWord.second, 1U);
 }

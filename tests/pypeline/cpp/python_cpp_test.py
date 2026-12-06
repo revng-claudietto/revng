@@ -25,6 +25,7 @@ from revng.pypeline.task.pipe import Pipe
 from revng.pypeline.task.requests import Requests
 from revng.pypeline.task.savepoint import SavePoint
 from revng.pypeline.task.task import TaskArgument, TaskArgumentAccess
+from revng.pypeline.utils.logger import Logger
 from revng.pypeline.utils.registry import get_registry, get_singleton
 
 
@@ -32,14 +33,14 @@ def check_names(ext):
     """Check that _pipebox has all the classes we expect it to have"""
 
     # Names that we know are always present in `_pipebox`
-    known_names = ("Buffer", "initialize")
+    known_names = ("Buffer", "initialize", "instrumentation_arguments")
 
     names = [
         x for x in dir(ext) if not ((x.startswith("__") and x.endswith("__")) or x in known_names)
     ]
 
     # Check that the classes in the registry all came from the ext module
-    for type_ in (Analysis, Container, Kind, ModelDiff, Model, ObjectID, Pipe):
+    for type_ in (Analysis, Container, Kind, ModelDiff, Model, ObjectID, Pipe, Logger):
         registry = get_registry(type_)
         for key, value in registry.items():
             if key == "dummy-pipe":

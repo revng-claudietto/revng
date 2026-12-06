@@ -23,22 +23,11 @@ httpx2.alias_httpx()
 
 from httpx_retries import Retry, RetryTransport  # noqa: E402
 
+from revng.pypeline.utils.logger import get_logger  # noqa: E402
 
-class Logger:
-    def __init__(self):
-        self.verbose = False
-
-    def log_error(self, message):
-        sys.stderr.write(message + "\n")
-
-    def log(self, message):
-        if self.verbose:
-            sys.stderr.write(message + "\n")
-
-
-logger = Logger()
-log = logger.log
-log_error = logger.log_error
+logger = get_logger("fetch-debuginfo")
+log = logger.debug_log
+log_error = logger.log
 
 
 session = httpx2.Client(
@@ -239,7 +228,7 @@ def main():
     parser.add_argument("input", help="Input file")
     args = parser.parse_args()
     if args.verbose:
-        logger.verbose = True
+        logger.debug = True
 
     options = Options()
     if args.output is not None:

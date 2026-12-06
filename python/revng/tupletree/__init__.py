@@ -19,7 +19,9 @@ try:
     from yaml import CSafeDumper as Dumper
     from yaml import CSafeLoader as Loader
 except ImportError:
-    sys.stderr.write("Warning: using the slow pure-python YAML loader and dumper!\n")
+    from revng.pypeline.utils.logger import get_logger
+
+    get_logger("tupletree").log("Warning: using the slow pure-python YAML loader and dumper!")
     from yaml import SafeDumper as Dumper  # type: ignore
     from yaml import SafeLoader as Loader  # type: ignore
 

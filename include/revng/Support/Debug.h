@@ -5,6 +5,7 @@
 //
 
 #include <sstream>
+#include <vector>
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Error.h"
@@ -44,6 +45,13 @@ private:
 
 public:
   Logger(llvm::StringRef Name) : Name(Name), Enabled(false) { init(); }
+
+  /// Get a registered logger or create one with process lifetime and owned
+  /// name.
+  static Logger &get(llvm::StringRef Name);
+
+  /// Enabled static loggers, suitable for forwarding to standalone C++ tools.
+  static std::vector<std::string> nativeArguments();
 
   void indent(unsigned Level = 1);
   void unindent(unsigned Level = 1);

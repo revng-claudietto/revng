@@ -389,9 +389,11 @@ def init(
 def _generate_native_arguments(ctx):
     native_libraries: list[Path] = ctx.obj.pipebox._native_libraries
     key_mode = "path" if ctx.obj.pipebox._module.Model.invalidation_keys_are_text() else "hash"
+    instrumentation = ctx.obj.pipebox._module.instrumentation_arguments()
     return [
         *[f"-load={p.resolve()!s}" for p in native_libraries],
         f"--dependency-keys={key_mode}",
+        *instrumentation,
     ]
 
 

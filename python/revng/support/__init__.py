@@ -5,7 +5,6 @@
 import mmap
 import os
 import re
-import sys
 import tarfile
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -23,7 +22,9 @@ AnyPaths = SingleOrIterable[AnyPath]
 
 
 def log_error(msg: str):
-    sys.stderr.write(msg + "\n")
+    from revng.pypeline.utils.logger import get_logger
+
+    get_logger("revng").log(msg)
 
 
 def read_lines(path: Path) -> List[str]:

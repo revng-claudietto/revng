@@ -5,7 +5,6 @@
 import functools
 import os
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import copy2, copytree, which
@@ -15,6 +14,7 @@ from typing import Dict
 import click
 import yaml
 
+from revng.pypeline.utils.logger import get_logger
 from revng.support import get_root
 
 from .db import create_and_populate
@@ -83,7 +83,7 @@ def generate_flamegraphs(
 @click.argument("output_", metavar="OUTPUT")
 def generate_report(input_: str, output_: str) -> int:
     if which("inkscape") is None:
-        sys.stderr.write("ERROR: 'inkscape' not found in PATH")
+        get_logger("mass-testing").log("ERROR: 'inkscape' not found in PATH")
         return 1
 
     output = Path(output_)

@@ -51,7 +51,13 @@ def register_all_subclasses(cls: type, *, singleton: bool = False, use_name: boo
             leafs.extend(find_leafs(subclass))
         return leafs
 
-    for leaf in find_leafs(cls):
+    leafs = find_leafs(cls)
+    if cls not in leafs:
+        # Optional extensions initially register their default implementation.
+        # Replace it when a subsequently imported pipebox provides a subclass.
+        key = getattr(cls, "name", cls.__name__) if use_name else cls.__name__
+        _REGISTRY_SINGLETON[cls].pop(key, None)
+    for leaf in leafs:
         key = leaf.name if use_name else leaf.__name__  # type: ignore[attr-defined]
         _REGISTRY_SINGLETON[cls][key] = leaf
 

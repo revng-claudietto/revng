@@ -4,6 +4,7 @@
 
 import argparse
 import asyncio
+import logging
 import multiprocessing
 import signal
 from functools import partial
@@ -20,8 +21,11 @@ from hypercorn.app_wrappers import ASGIWrapper
 from hypercorn.asyncio import serve
 from hypercorn.asyncio.run import _run, worker_serve
 from hypercorn.config import Config, Sockets
+from hypercorn.logging import Logger as HypercornLogger
 from hypercorn.run import _join_exited, run
 from hypercorn.utils import check_multiprocess_shutdown_event
+
+from revng.pypeline.utils.logger import NamedLogHandler, get_logger
 
 from .context import ClickContext
 
@@ -47,6 +51,16 @@ _ARGUMENT_MAPPING = {
     "log_level": "loglevel",
     "keep_alive": "keep_alive_timeout",
 }
+
+
+class NamedHypercornLogger(HypercornLogger):
+    def __init__(self, config: Config):
+        super().__init__(config)
+        if config.errorlog == "-" and self.error_logger is not None:
+            self.error_logger.handlers = [NamedLogHandler()]
+            self.error_logger.propagate = False
+            if get_logger("hypercorn.error").debug:
+                self.error_logger.setLevel(logging.DEBUG)
 
 
 class _FakeArgumentParser(argparse.ArgumentParser):
@@ -160,6 +174,8 @@ def run_hypercorn(
     on_shutdown: OnShutdown | None = None,
     background_maker: BackgroundMaker | None = None,
 ):
+    if config.logger_class is HypercornLogger:
+        config.logger_class = NamedHypercornLogger
     if config.workers in (0, 1):
         return _run_hypercorn_single(app_maker(), config, on_shutdown, background_maker)
     else:

@@ -17,6 +17,8 @@
 
 using llvm::ArrayRef;
 
+static Logger InstrumentationLogger("pypeline-test");
+
 //
 // StringContainer
 //
@@ -131,6 +133,7 @@ CreateEntryPipe::run(const Model &TheModel,
                      const revng::pypeline::Request &Outgoing,
                      llvm::StringRef Configuration,
                      RootStringContainer &Container) {
+  revng_log(InstrumentationLogger, "Native pipe diagnostic");
   revng_assert(Outgoing.size() == 1);
   revng_assert(Outgoing[0].size() == 1);
   ObjectDependenciesHelper Dependencies(TheModel, Outgoing, 1);

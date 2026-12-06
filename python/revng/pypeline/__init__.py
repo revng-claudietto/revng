@@ -15,6 +15,7 @@ from .model import Model, ModelDiff
 from .object import Kind, ObjectID
 from .storage.storage_provider import StorageProviderFactory
 from .task.pipe import Pipe
+from .utils.logger import Logger, initialize_loggers
 from .utils.registry import get_registry, get_singleton, register_all_subclasses
 
 
@@ -35,6 +36,8 @@ def initialize_pypeline() -> None:
     register_all_subclasses(ModelDiff, singleton=True)
     register_all_subclasses(Kind, singleton=True)
     register_all_subclasses(ObjectID, singleton=True)
+    register_all_subclasses(Logger, singleton=True)
+    initialize_loggers()
     kind_type = get_singleton(Kind)  # type: ignore[type-abstract]
     kind_type._init_type()
 

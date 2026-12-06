@@ -12,7 +12,6 @@
 # TODO: we need to use an optional schema to know what lists are actually sets
 
 import re
-import sys
 from collections import defaultdict
 from typing import Any, Dict
 
@@ -378,7 +377,7 @@ def model_compare(
         raise click.UsageError("Missing argument 'REFERENCE'")
 
     if reference == "-" and input_ in (None, "-"):
-        sys.stderr.write("Either reference or input can be stdin, not both\n")
+        cli_logger.log("Either reference or input can be stdin, not both")
         return 1
 
     with file_wrapper(reference, "r") as reference_file, file_wrapper(input_, "r") as input_file:

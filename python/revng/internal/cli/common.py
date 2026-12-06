@@ -96,9 +96,9 @@ class ContextObject(PypelineContextObject):
                 sh = get_command("sh", search_prefixes())
                 command = [*wrapper.prefix, sh, "-c", 'exec "$0" "$@"', *command]
 
-        if self.verbose:
+        if cli_logger.debug:
             program_path = relative(command[0])
-            sys.stderr.write("{}\n\n".format(" \\\n  ".join([program_path] + command[1:])))
+            cli_logger.debug_log(" \\\n  ".join([program_path] + command[1:]))
 
         environment = dict(os.environ if environment is None else environment)
 

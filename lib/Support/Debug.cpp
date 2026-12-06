@@ -40,6 +40,27 @@ public:
 
   void add(Logger *L) { Loggers.push_back(L); }
 
+  Logger &get(llvm::StringRef Name) {
+    for (Logger *L : Loggers)
+      if (L->name() == Name)
+        return *L;
+    auto &Entry = DynamicLoggers
+                    .emplace_back(std::make_unique<NamedLogger>(Name));
+    return Entry->Log;
+  }
+
+  std::vector<std::string> nativeArguments() const {
+    std::vector<std::string> Result;
+    for (Logger *L : Loggers) {
+      bool Dynamic = llvm::any_of(DynamicLoggers, [L](const auto &Entry) {
+        return &Entry->Log == L;
+      });
+      if (not Dynamic and L->isEnabled())
+        Result.push_back("--debug-log=" + L->name().str());
+    }
+    return Result;
+  }
+
   size_t size() const { return Loggers.size(); }
 
   /// \return false is logger does not exists
@@ -68,10 +89,24 @@ public:
   void registerArguments() const;
 
 private:
+  struct NamedLogger {
+    std::string Name;
+    Logger Log;
+    NamedLogger(llvm::StringRef Name) : Name(Name.str()), Log(this->Name) {}
+  };
+  std::vector<std::unique_ptr<NamedLogger>> DynamicLoggers;
   std::vector<Logger *> Loggers;
 };
 
 static llvm::ManagedStatic<LoggersRegistry> Loggers;
+
+Logger &Logger::get(llvm::StringRef Name) {
+  return Loggers->get(Name);
+}
+
+std::vector<std::string> Logger::nativeArguments() {
+  return Loggers->nativeArguments();
+}
 
 ScopedDebugFeature::ScopedDebugFeature(std::string Name, bool Enable) :
   Name(Name), Enabled(Enable) {

@@ -20,6 +20,30 @@
 #include "revng/PipeboxCommon/Model.h"
 #include "revng/Support/InitRevng.h"
 
+namespace {
+
+// The registry owns the actual Logger and its name. Python handles may be
+// collected freely without leaving dangling pointers in the native registry.
+class PythonLogger {
+public:
+  Logger &Log;
+  PythonLogger(const std::string &Name, bool Debug) : Log(Logger::get(Name)) {
+    if (Debug)
+      Log.enable();
+  }
+
+  bool isEnabled() const { return Log.isEnabled(); }
+
+  void setEnabled(bool Enabled) {
+    if (Enabled)
+      Log.enable();
+    else
+      Log.disable();
+  }
+};
+
+} // namespace
+
 static std::map<int, sighandler_t> SavedSignals;
 
 static void handleSignal(int SigNo) {
@@ -49,7 +73,9 @@ static void handleSignal(int SigNo) {
   }
 }
 
-static Logger ModelMigrationLogger("pypeline-model-migration");
+// This logger only exists in the Python extension, so do not forward its
+// option to standalone C++ runners.
+static Logger &ModelMigrationLogger = Logger::get("pypeline-model-migration");
 
 /// This function serializes the model following the interface of
 /// `Model.deserialize` in python. It tries to migrate old models if the first
@@ -160,6 +186,23 @@ NB_MODULE(_pipebox, m) {
       signal(SigNumber, Handler);
   };
   m.def("initialize", Initialize);
+
+  auto LoggerBase = importObject("revng.pypeline.utils.logger.Logger");
+  nanobind::class_<PythonLogger>(m, "Logger", LoggerBase)
+    .def(nanobind::init<const std::string &, bool>(),
+         "module_name"_a,
+         "debug"_a = false)
+    .def_prop_ro("module_name", [](PythonLogger &L) { return L.Log.name(); })
+    .def_prop_rw("debug", &PythonLogger::isEnabled, &PythonLogger::setEnabled)
+    .def("log",
+         [](PythonLogger &L, const std::string &Message) {
+           dbg << Message << '\n';
+         })
+    .def("debug_log", [](PythonLogger &L, const std::string &Message) {
+      L.Log << Message << LogTerminator{ "", 0 };
+    });
+
+  m.def("instrumentation_arguments", &Logger::nativeArguments);
 
   // Register the Buffer class
   nanobind::class_<revng::pypeline::Buffer>(m, "Buffer")

@@ -29,12 +29,10 @@ def run(working_directory: Path, arguments):
     )
 
     if process.returncode != 0:
-        sys.stderr.write(f"The following program failed: {shlex.join(arguments)}\n")
-        sys.stderr.flush()
-        sys.stderr.buffer.write(process.stdout)
-        sys.stderr.flush()
-        sys.stderr.write(f"Process exited with code {process.returncode}\n")
-        sys.stderr.write("Re-run with --verbose for further info\n")
+        cli_logger.log(f"The following program failed: {shlex.join(arguments)}")
+        cli_logger.log(process.stdout.decode(errors="replace").rstrip("\n"))
+        cli_logger.log(f"Process exited with code {process.returncode}")
+        cli_logger.log("Re-run with --verbose for further info")
         sys.exit(1)
 
 

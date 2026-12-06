@@ -11,6 +11,7 @@ import yaml
 from revng.internal.cli.common import ClickContext, CommandRegistry, WrappableCommand, pass_context
 from revng.internal.cli.support import keep_temporaries_option, temporary_file_gen
 from revng.model import YamlDumper  # type: ignore
+from revng.pypeline.utils.logger import get_logger
 
 from .idb_converter import IDBConverter
 
@@ -28,8 +29,9 @@ from .idb_converter import IDBConverter
 def import_idb(
     ctx: ClickContext, idb_path: str, output: str, base: int, keep_temporaries: bool
 ) -> int:
-    # Suppress warnings from python-idb
-    logging.basicConfig(level=logging.ERROR)
+    # Keep python-idb quiet unless explicitly requested via --debug-log.
+    if not get_logger("idb").debug:
+        logging.getLogger("idb").setLevel(logging.ERROR)
 
     with idb.from_file(idb_path) as db:
         # NOTE: `base` should be used for PIC only.

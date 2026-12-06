@@ -16,6 +16,7 @@ from revng.pypeline.object import ObjectSet
 from revng.pypeline.storage.file_provider import FileProvider, FileRequest
 from revng.pypeline.task.pipe import Pipe, PipeDependencies
 from revng.pypeline.task.task import TaskArgument, TaskArgumentAccess
+from revng.pypeline.utils.logger import debug_log_arguments
 from revng.support import get_root
 
 _native_libraries = [get_root() / "lib/librevngPipebox.so"]
@@ -64,25 +65,27 @@ def argv_hook(input_: list[str]):
 
     # Native LLVM options are not part of the Python command's arguments.
     # Preserve the selected representation in subprocesses and reproducers.
+    instrumentation = _module.instrumentation_arguments()
+    python_logging = [arg for arg in debug_log_arguments() if arg not in instrumentation]
     key_mode = "path" if _module.Model.invalidation_keys_are_text() else "hash"
-    input_ = [*input_, "--", f"--dependency-keys={key_mode}"]
+    input_ = [*input_, "--", f"--dependency-keys={key_mode}", *instrumentation]
 
     if input_[2] == "run-pipe":
         pipe_name = input_[3]
         # Check if the specified pipe is a native pipe, if so then use the
         # `run-pipe-native` command instead of `run-pipe`
         if pipe_name not in _native_pipes:
-            return ["revng", *input_[1:]]
+            return ["revng", *python_logging, *input_[1:]]
         else:
-            return ["revng", "pipeline", "run-pipe-native", *input_[3:]]
+            return ["revng", *python_logging, "pipeline", "run-pipe-native", *input_[3:]]
     else:
         analysis_name = input_[3]
         # Check if the specified analysis is a native analysis, if so then use
         # the `run-analysis-native` command instead of `run-analysis`
         if analysis_name not in _native_analyses:
-            return ["revng", *input_[1:]]
+            return ["revng", *python_logging, *input_[1:]]
         else:
-            return ["revng", "pipeline", "run-analysis-native", *input_[3:]]
+            return ["revng", *python_logging, "pipeline", "run-analysis-native", *input_[3:]]
 
 
 class ImportFiles(Pipe):

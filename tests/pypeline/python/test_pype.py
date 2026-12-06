@@ -15,6 +15,7 @@ from daemon.starlette_daemon import StarletteTestServer
 
 from revng.pypeline.cli.context import ContextObject
 from revng.pypeline.main import pype
+from revng.pypeline.utils.logger import pypeline_logger
 
 ROOT = Path(__file__).resolve().parent
 
@@ -198,3 +199,16 @@ def test_project(runner: CliRunner, container_format: str, project_storage: list
 
     # Run an analysis list
     run_project("analyze", "all_analyses")
+
+
+@setup_env
+def test_named_debug_logger(runner: CliRunner):
+    try:
+        result = run_partial(
+            runner,
+            obj=ContextObject.make(pipebox_args=["first pipebox arg", "second pipebox arg"]),
+        )("--debug-log=pypeline", "pipeline", "run-pipe", "GeneratorPipe", "model.yml", "out")
+        assert "[pypeline] Running pipe: GeneratorPipe" in result.stderr
+        assert result.stdout == ""
+    finally:
+        pypeline_logger.debug = False

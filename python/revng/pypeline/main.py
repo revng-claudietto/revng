@@ -22,7 +22,7 @@ from .cli.pipeline import pipeline
 from .cli.project import project
 from .cli.rss import rss
 from .cli.utils import EagerParsedPath, detect_autocomplete, get_root_command_name, load_pipebox
-from .utils.logger import pypeline_logger
+from .utils.logger import enable_debug_logs, initialize_standard_logging, pypeline_logger
 
 
 class WideHelpFormatter(click.HelpFormatter):
@@ -116,13 +116,17 @@ def _version_callback(ctx: ClickContext, param, value: bool):
     expose_value=False,
     help="Display version information and exit.",
 )
+@click.option("--debug-log", multiple=True, metavar="NAME", help="Enable a named debug logger.")
 @pass_context
-def pype(ctx: ClickContext, verbose: bool) -> None:
+def pype(ctx: ClickContext, verbose: bool, debug_log: tuple[str, ...]) -> None:
     ctx.obj.verbose = verbose
 
     # Enable debug logging for pypeline if requested
     if verbose:
         pypeline_logger.debug = True
+
+    enable_debug_logs(debug_log)
+    initialize_standard_logging()
 
     # Avoid initializing the pipebox if we are in auto-complete mode
     if detect_autocomplete(ctx):
@@ -178,7 +182,7 @@ def autocomplete(ctx, shell):
     # Create a completion context
     completion_cls = get_completion_class(shell)
     if completion_cls is None:
-        click.echo(f'Shell "{shell}" is not supported', err=True)
+        pypeline_logger.log(f'Shell "{shell}" is not supported')
         return
 
     completion = completion_cls(

@@ -78,3 +78,17 @@ foreach(KEY_MODE hash path)
       LABELS "pypeline;test" ENVIRONMENT
       "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH}:$ENV{PYTHONPATH}")
 endforeach()
+
+revng_add_test(
+  NAME
+  pypeline-loggers-test
+  COMMAND
+  "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/loggers.py"
+  "$<TARGET_FILE:mockPipebox>"
+  "$<TARGET_FILE:pypeline-run-pipe>")
+set_tests_properties(
+  pypeline-loggers-test
+  PROPERTIES
+    LABELS "pypeline;test" ENVIRONMENT
+    "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH}:$ENV{PYTHONPATH}")

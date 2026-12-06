@@ -18,6 +18,7 @@
 
 #include "revng/ADT/GenericGraph.h"
 #include "revng/DataLayoutAnalysis/DLATypeSystem.h"
+#include "revng/Support/CommandLine.h"
 #include "revng/Support/Debug.h"
 
 #include "DLAStep.h"
@@ -450,7 +451,7 @@ static void absorbVolatileChildren(LayoutTypeSystem &TS) {
 }
 
 bool ArrangeAccessesHierarchically::runOnTypeSystem(LayoutTypeSystem &TS) {
-  if (VerifyLog.isEnabled())
+  if (ExpensiveChecks)
     revng_assert(TS.verifyDAG());
 
   bool Changed = false;
@@ -724,7 +725,7 @@ bool ArrangeAccessesHierarchically::runOnTypeSystem(LayoutTypeSystem &TS) {
     }
   }
 
-  if (VerifyLog.isEnabled())
+  if (ExpensiveChecks)
     revng_assert(TS.verifyDAG());
 
   return Changed;

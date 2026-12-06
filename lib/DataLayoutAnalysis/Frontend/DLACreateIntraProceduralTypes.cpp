@@ -26,6 +26,7 @@
 #include "revng/Model/FunctionTags.h"
 #include "revng/Model/IRHelpers.h"
 #include "revng/Support/Assert.h"
+#include "revng/Support/CommandLine.h"
 #include "revng/Support/Debug.h"
 #include "revng/Support/IRHelpers.h"
 
@@ -1123,7 +1124,7 @@ bool Builder::createIntraproceduralTypes(llvm::Module &M) {
     }
   }
 
-  if (VerifyLog.isEnabled())
+  if (ExpensiveChecks)
     revng_assert(TS.verifyConsistency());
 
   return Changed;

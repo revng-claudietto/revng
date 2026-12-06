@@ -8,6 +8,7 @@
 #include "llvm/ADT/STLExtras.h"
 
 #include "revng/ADT/FilteredGraphTraits.h"
+#include "revng/Support/CommandLine.h"
 
 #include "DLAStep.h"
 
@@ -63,7 +64,7 @@ bool PushDownPointers::runOnTypeSystem(LayoutTypeSystem &TS) {
 
   bool Changed = false;
 
-  if (VerifyLog.isEnabled())
+  if (ExpensiveChecks)
     revng_assert(TS.verifyDAG());
 
   for (LayoutTypeSystemNode *Parent : llvm::nodes(&TS)) {
@@ -115,7 +116,7 @@ bool PushDownPointers::runOnTypeSystem(LayoutTypeSystem &TS) {
     }
   }
 
-  if (VerifyLog.isEnabled())
+  if (ExpensiveChecks)
     revng_assert(TS.verifyDAG());
 
   return Changed;

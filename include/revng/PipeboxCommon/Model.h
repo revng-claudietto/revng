@@ -21,9 +21,23 @@ public:
   ModelDiff() = default;
   ModelDiff(TupleTreeDiff<model::Binary> Diff) : Diff(Diff) {}
 
+public:
+  size_t size() const { return Diff.Changes.size(); }
+  TupleTreeDiff<model::Binary> &get() { return Diff; }
+  const TupleTreeDiff<model::Binary> &get() const { return Diff; }
+
+public:
   std::set<revng::pypeline::ModelPath> paths() const { return Diff.paths(); }
 
-  size_t size() const { return Diff.Changes.size(); }
+  std::vector<revng::ModelDependency> changedDependencies() const {
+    revng::DependencyCollector Collector;
+    for (const auto &Change : Diff.Changes) {
+      Collector.read(Change.Path);
+      if (auto Element = elementPath(Change))
+        Collector.read(*Element);
+    }
+    return Collector.take();
+  }
 
   llvm::SmallVector<char, 0> serialize() const {
     llvm::SmallVector<char, 0> Out;
@@ -31,16 +45,47 @@ public:
     ::serialize(OS, Diff);
     return Out;
   }
-
-public:
-  TupleTreeDiff<model::Binary> &get() { return Diff; }
-  const TupleTreeDiff<model::Binary> &get() const { return Diff; }
 };
 
 class Model {
 private:
   TupleTree<model::Binary> TheModel;
   std::optional<std::string> Path;
+
+public:
+  static llvm::Expected<Model> deserialize(llvm::ArrayRef<uint8_t> Input,
+                                           std::optional<std::string> Path) {
+    llvm::StringRef String{ reinterpret_cast<const char *>(Input.data()),
+                            Input.size() };
+    auto MaybeModel = TupleTree<model::Binary>::fromString(String);
+    if (not MaybeModel)
+      return MaybeModel.takeError();
+
+    if (not MaybeModel->verify())
+      return revng::createError("model failed to verify");
+
+    Model Result;
+    Result.TheModel = std::move(*MaybeModel);
+    Result.Path = Path;
+    return Result;
+  }
+
+  static llvm::Expected<std::vector<revng::ModelDependency>>
+  encodeDependencyPaths(const std::vector<std::string> &Paths) {
+    revng::DependencyCollector Collector;
+    for (const std::string &Path : Paths) {
+      auto Parsed = stringAsPath<model::Binary>(Path);
+      if (not Parsed)
+        return revng::createError("Invalid model dependency path: " + Path);
+      Collector.read(*Parsed);
+    }
+    return Collector.take();
+  }
+
+public:
+  std::optional<std::string> path() const { return Path; }
+  TupleTree<model::Binary> &get() { return TheModel; }
+  const TupleTree<model::Binary> &get() const { return TheModel; }
 
 public:
   ModelDiff diff(const Model &Other) const {
@@ -171,35 +216,13 @@ public:
     return Out;
   }
 
-  static llvm::Expected<Model> deserialize(llvm::ArrayRef<uint8_t> Input,
-                                           std::optional<std::string> Path) {
-    llvm::StringRef String{ reinterpret_cast<const char *>(Input.data()),
-                            Input.size() };
-    auto MaybeModel = TupleTree<model::Binary>::fromString(String);
-    if (not MaybeModel)
-      return MaybeModel.takeError();
-
-    if (not MaybeModel->verify())
-      return revng::createError("model failed to verify");
-
-    Model Result;
-    Result.TheModel = std::move(*MaybeModel);
-    Result.Path = Path;
-    return Result;
-  }
-
   bool operator==(const Model &Other) const {
     if (this == &Other)
       return true;
     return *this->get().get() == *Other.get().get();
   }
 
+public:
   void enableCaching() { TheModel.enableReferenceCaching(); }
   void disableCaching() { TheModel.disableReferenceCaching(); }
-
-  std::optional<std::string> path() { return Path; }
-
-public:
-  TupleTree<model::Binary> &get() { return TheModel; }
-  const TupleTree<model::Binary> &get() const { return TheModel; }
 };

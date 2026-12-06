@@ -62,6 +62,11 @@ def argv_hook(input_: list[str]):
     assert input_[1] == "pipeline"
     assert input_[2] in ("run-pipe", "run-analysis")
 
+    # Native LLVM options are not part of the Python command's arguments.
+    # Preserve the selected representation in subprocesses and reproducers.
+    key_mode = "path" if _module.Model.invalidation_keys_are_text() else "hash"
+    input_ = [*input_, "--", f"--dependency-keys={key_mode}"]
+
     if input_[2] == "run-pipe":
         pipe_name = input_[3]
         # Check if the specified pipe is a native pipe, if so then use the
@@ -140,8 +145,10 @@ class ImportFiles(Pipe):
 
         containers[0].deserialize({root_object: buffer.getvalue()})
 
-        dependencies = [(root_object, f"/Binaries/{i}/Hash") for i in indexes]
-        dependencies.append((root_object, "/Binaries"))
+        reads = model.encode_dependency_paths(
+            [*(f"/Binaries/{i}/Hash" for i in indexes), "/Binaries"]
+        )
+        dependencies = [(root_object, dependency) for dependency in reads]
 
         return PipeDependencies([dependencies])
 

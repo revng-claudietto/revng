@@ -13,7 +13,7 @@ import yaml
 
 from revng.pypeline.analysis import Analysis
 from revng.pypeline.container import Configuration, Container, ContainerFormat
-from revng.pypeline.model import Model, ModelPath, ReadOnlyModel
+from revng.pypeline.model import Dependency, Model, ReadOnlyModel
 from revng.pypeline.object import ObjectID, ObjectSet
 from revng.pypeline.storage.file_provider import FileProvider
 from revng.pypeline.task.pipe import Pipe, PipeDependencies
@@ -190,7 +190,7 @@ exec \\
                 containers[index] = containers[index].from_file(output_path, ContainerFormat.TAR)
 
         # Deserialize the dependency data produced by the pipe
-        dependencies: list[list[tuple[ObjectID, ModelPath]]] = [[] for _ in pipe.signature()]
+        dependencies: list[list[tuple[ObjectID, Dependency]]] = [[] for _ in pipe.signature()]
         custom_invalidation: list[list[tuple[ObjectID, Buffer]]] = [[] for _ in pipe.signature()]
         with tarfile.open(directory / "dependencies.tar", "r") as tar:
             for tar_info in tar:
@@ -199,9 +199,9 @@ exec \\
 
                 if tar_info.name == "dependencies.yml":
                     dependency_data = yaml.safe_load(tar_member_file)
-                    for index, raw_object_id, dependency_model_path in dependency_data:
+                    for index, raw_object_id, key, mask in dependency_data:
                         object_id = object_id_type.deserialize(raw_object_id)
-                        dependencies[index].append((object_id, dependency_model_path))
+                        dependencies[index].append((object_id, (key, mask)))
                 else:
                     raw_index, raw_object_id = tar_info.name.split("/", 1)
                     custom_invalidation[int(raw_index)].append(

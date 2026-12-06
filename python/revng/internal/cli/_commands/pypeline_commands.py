@@ -358,7 +358,7 @@ def init(
             if binary is not None:
                 model_raw = yaml.safe_dump(generate_model_with_binaries([binary])).encode()
                 model = model_type.deserialize(model_raw)[0]
-                storage_provider.set_model(model, set(), [])
+                storage_provider.set_model(model, [], [])
 
                 file_entry = FileStorageEntry(binary.name, path=binary.resolve())
                 storage_provider.put_files_in_storage([file_entry])
@@ -386,9 +386,13 @@ def init(
     asyncio.run(async_part_of_command(storage_provider_context))
 
 
-def _generate_load_arguments(ctx):
+def _generate_native_arguments(ctx):
     native_libraries: list[Path] = ctx.obj.pipebox._native_libraries
-    return [f"-load={p.resolve()!s}" for p in native_libraries]
+    key_mode = "path" if ctx.obj.pipebox._module.Model.invalidation_keys_are_text() else "hash"
+    return [
+        *[f"-load={p.resolve()!s}" for p in native_libraries],
+        f"--dependency-keys={key_mode}",
+    ]
 
 
 class RunPipeNativeGroup(click.Group):
@@ -427,7 +431,7 @@ class RunPipeNativeGroup(click.Group):
         def run_pipe_command(ctx, **kwargs):
             args = [
                 str(get_root() / "libexec/revng/pypeline-run-pipe"),
-                *_generate_load_arguments(ctx),
+                *_generate_native_arguments(ctx),
                 pipe_name,
             ]
             for arg in pipe_type.signature():
@@ -491,7 +495,7 @@ class RunAnalysisNativeGroup(click.Group):
         def run_analysis_command(ctx, **kwargs):
             args = [
                 str(get_root() / "libexec/revng/pypeline-run-analysis"),
-                *_generate_load_arguments(ctx),
+                *_generate_native_arguments(ctx),
                 analysis_name,
             ]
             for container_type in analysis_type.signature():

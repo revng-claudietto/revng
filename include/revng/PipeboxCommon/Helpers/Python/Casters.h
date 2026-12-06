@@ -16,6 +16,23 @@ NAMESPACE_BEGIN(NB_NAMESPACE)
 NAMESPACE_BEGIN(detail)
 
 template<>
+struct type_caster<revng::ModelDependency> {
+  NB_TYPE_CASTER(revng::ModelDependency, const_name("tuple[bytes | str, int]"))
+
+  static handle
+  from_cpp(const revng::ModelDependency &Value, rv_policy, cleanup_list *) {
+    nanobind::object Key;
+    if (const auto *Path = std::get_if<std::string>(&Value.Key)) {
+      Key = nanobind::str(Path->data(), Path->size());
+    } else {
+      const auto &Hash = std::get<revng::DependencyHash>(Value.Key);
+      Key = nanobind::bytes(Hash.data(), Hash.size());
+    }
+    return nanobind::make_tuple(Key, Value.Mask).release();
+  }
+};
+
+template<>
 struct type_caster<revng::pypeline::Request> {
   NB_TYPE_CASTER(revng::pypeline::Request,
                  const_name("list[revng.pypeline.object.ObjectSet]"))

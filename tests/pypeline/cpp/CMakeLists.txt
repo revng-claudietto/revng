@@ -61,3 +61,20 @@ set_tests_properties(
              "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH};\
 PYPELINE_PIPEBOX=${CMAKE_CURRENT_BINARY_DIR}/pipebox.py;\
 PYPELINE_PIPELINE=${CMAKE_CURRENT_SOURCE_DIR}/pipeline.yml")
+
+foreach(KEY_MODE hash path)
+  revng_add_test(
+    NAME
+    pypeline-dependencies-${KEY_MODE}-test
+    COMMAND
+    "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies.py"
+    "$<TARGET_FILE:mockPipebox>"
+    "$<TARGET_FILE:pypeline-run-pipe>"
+    "${KEY_MODE}")
+  set_tests_properties(
+    pypeline-dependencies-${KEY_MODE}-test
+    PROPERTIES
+      LABELS "pypeline;test" ENVIRONMENT
+      "PYTHONPATH=${CMAKE_BINARY_DIR}/${PYTHON_INSTALL_PATH}:$ENV{PYTHONPATH}")
+endforeach()

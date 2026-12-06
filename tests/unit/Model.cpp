@@ -614,6 +614,35 @@ BOOST_AUTO_TEST_CASE(ModelErrors) {
   llvm::consumeError(std::move(Error));
 }
 
+namespace {
+
+struct ReadFields {
+public:
+  llvm::SmallVector<TupleTreePath> Read;
+  llvm::SmallVector<TupleTreePath> ExactVectors;
+
+public:
+  void read(const TupleTreePath &Path) { Read.push_back(Path); }
+  void exact(const TupleTreePath &Path) { ExactVectors.push_back(Path); }
+
+  void deduplicate() {
+    llvm::sort(Read);
+    Read.erase(std::unique(Read.begin(), Read.end()), Read.end());
+    llvm::sort(ExactVectors);
+    ExactVectors.erase(std::unique(ExactVectors.begin(), ExactVectors.end()),
+                       ExactVectors.end());
+  }
+};
+
+ReadFields collectReadFields(const model::Binary &Binary) {
+  ReadFields Result;
+  revng::Tracking::collect(Binary, Result);
+  Result.deduplicate();
+  return Result;
+}
+
+} // namespace
+
 static_assert(revng::TrackedTupleTree<model::Binary>);
 static_assert(not revng::TrackedTupleTree<int>);
 static_assert(not revng::TrackedTupleTree<std::tuple<int>>);
@@ -622,7 +651,7 @@ static_assert(not revng::TrackingCollector<int>);
 
 BOOST_AUTO_TEST_CASE(CollectReadFieldsShouldCompile) {
   model::Binary Model;
-  revng::Tracking::collect(Model);
+  collectReadFields(Model);
 }
 
 BOOST_AUTO_TEST_CASE(TrackingResetterShouldCompile) {
@@ -642,7 +671,7 @@ BOOST_AUTO_TEST_CASE(CollectReadFieldsShouldBeEmptyAtFirst) {
   Model.Segments().insert(Segment(MetaAddress));
   revng::Tracking::clearAndResume(Model);
 
-  auto Collected = revng::Tracking::collect(Model);
+  auto Collected = collectReadFields(Model);
   BOOST_TEST(Collected.Read.size() == 0U);
 }
 
@@ -664,7 +693,7 @@ BOOST_AUTO_TEST_CASE(CollectReadFieldsShouldCollectSegments) {
   const auto &ConstModel = Model;
   ConstModel.Segments().at(MetaAddress).StartAddress();
 
-  auto Collected = revng::Tracking::collect(Model);
+  auto Collected = collectReadFields(Model);
   BOOST_TEST(Collected.Read.size() == 1U);
 
   auto Expected = toTupleTreePaths({ "/Segments/0x0:Code_x86_64" });
@@ -679,7 +708,7 @@ BOOST_AUTO_TEST_CASE(CollectReadFieldsShouldCollectNotFoundSegments) {
   const auto &ConstModel = Model;
   ConstModel.Segments().tryGet(MetaAddress);
 
-  auto Collected = revng::Tracking::collect(Model);
+  auto Collected = collectReadFields(Model);
   BOOST_TEST(Collected.Read.size() == 1U);
 
   auto Expected = toTupleTreePaths({ "/Segments/0x0:Code_x86_64" });
@@ -694,7 +723,7 @@ BOOST_AUTO_TEST_CASE(CollectReadFieldsShouldCollectAllSegments) {
   const auto &ConstModel = Model;
   ConstModel.Segments().begin();
 
-  auto Collected = revng::Tracking::collect(Model);
+  auto Collected = collectReadFields(Model);
 
   BOOST_TEST(Collected.Read.size() == 0U);
 

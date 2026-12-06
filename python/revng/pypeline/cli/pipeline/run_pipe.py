@@ -265,7 +265,7 @@ def build_pipe_command(
             for index, container_dependencies in enumerate(object_deps.dependencies):
                 for container_dependency in container_dependencies:
                     dependencies_data.append(
-                        (index, container_dependency[0].serialize(), container_dependency[1])
+                        (index, container_dependency[0].serialize(), *container_dependency[1])
                     )
 
             with tarfile.open(dependencies, mode="w") as tar:

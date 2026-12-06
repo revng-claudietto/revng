@@ -35,18 +35,17 @@ CREATE INDEX IF NOT EXISTS container_id_on_object ON objects(container_id);
 CREATE INDEX IF NOT EXISTS configuration_hash_on_object ON objects(configuration_hash);
 CREATE INDEX IF NOT EXISTS object_id_on_object ON objects(object_id);
 
-CREATE TABLE IF NOT EXISTS dependencies(
+CREATE TABLE IF NOT EXISTS dependency_owners(
+    id                   INTEGER PRIMARY KEY,
     savepoint_id_start   INT NOT NULL,
     savepoint_id_end     INT NOT NULL,
     container_id         TEXT NOT NULL,
     configuration_hash   TEXT NOT NULL,
     object_id            BLOB NOT NULL,
-    model_path           TEXT NOT NULL,
-    PRIMARY KEY (savepoint_id_start, savepoint_id_end, container_id,
-                 configuration_hash, object_id, model_path)
+    UNIQUE (savepoint_id_start, savepoint_id_end, container_id,
+            configuration_hash, object_id)
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS model_path_on_dependencies ON dependencies(model_path);
 
 CREATE TABLE IF NOT EXISTS custom_dependencies(
     pipe_id              INT NOT NULL,

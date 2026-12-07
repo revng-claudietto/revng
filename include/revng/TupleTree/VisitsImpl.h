@@ -61,18 +61,56 @@ getByPath(const TupleTreePath &Path, RootT &M) {
 //
 // setByPath
 //
+namespace tupletree::detail {
+
+template<typename RootT>
+struct SetByPathVisitor {
+  using ValueType = AllowedTupleTreeTypes<RootT>;
+  void *Destination = nullptr;
+  bool (*Assign)(void *, const ValueType &) = nullptr;
+
+  template<typename T>
+  void visit(T &Element) {
+    Destination = &Element;
+    Assign = [](void *Destination, const ValueType &Value) {
+      if (const auto *ActualValue = std::get_if<T>(&Value)) {
+        *static_cast<T *>(Destination) = *ActualValue;
+        return true;
+      }
+      return false;
+    };
+  }
+
+  template<typename, size_t, typename T>
+  void visitTupleElement(T &Element) {
+    visit(Element);
+  }
+
+  template<TraitedTupleLike, size_t, typename Kind, typename T>
+  void visitPolymorphicElement(Kind, T &Element) {
+    visit(Element);
+  }
+
+  template<typename, typename KeyT, typename T>
+  void visitContainerElement(KeyT, T &Element) {
+    visit(Element);
+  }
+};
+
+} // namespace tupletree::detail
+
 template<typename RootT>
 bool setByPath(const TupleTreePath &Path,
                RootT &M,
                const AllowedTupleTreeTypes<RootT> &Value) {
-  auto Visitor = [&Path, &M]<typename T>(const T &ActualValue) {
-    T *ValueInM = getByPath<T>(Path, M);
-    if (ValueInM == nullptr)
-      return false;
-    *ValueInM = ActualValue;
-    return true;
-  };
-  return std::visit(Visitor, Value);
+  // Dispatch on the destination type so the traversal is instantiated only
+  // once, rather than once for every alternative in Value.
+  tupletree::detail::SetByPathVisitor<RootT> Visitor;
+  if (not callByPath(Visitor, Path, M) or Visitor.Destination == nullptr)
+    return false;
+
+  // Only modify the destination after the whole path has been validated.
+  return Visitor.Assign(Visitor.Destination, Value);
 }
 
 //

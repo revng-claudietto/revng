@@ -19,7 +19,7 @@ private:
 
 public:
   ModelDiff() = default;
-  ModelDiff(TupleTreeDiff<model::Binary> Diff) : Diff(Diff) {}
+  ModelDiff(TupleTreeDiff<model::Binary> Diff) : Diff(std::move(Diff)) {}
 
 public:
   size_t size() const { return Diff.Changes.size(); }

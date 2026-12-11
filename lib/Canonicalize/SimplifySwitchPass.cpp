@@ -15,7 +15,9 @@
 // improving code comprehension.
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Triple.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/LazyValueInfo.h"
@@ -23,6 +25,7 @@
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/GenericDomTreeConstruction.h"
 
 #include "revng/Canonicalize/SimplifySwitch.h"
 #include "revng/Model/Architecture.h"
@@ -65,31 +68,61 @@ static BasicBlock *getBlockFor(SwitchInst *Switch, Constant *C) {
   return nullptr;
 }
 
-static const BidirectionalNode<DataFlowNode> *
-findStartNode(const DataFlowGraph &DFG) {
-  bool BailOut = false;
-  const BidirectionalNode<DataFlowNode> *Result = nullptr;
-  for (const BidirectionalNode<DataFlowNode> *BidirectNode : DFG.nodes()) {
-    const DataFlowNode &Node = *BidirectNode;
-    // Ignore nodes that are constants in the DFG.
-    if (isa<ConstantInt>(Node.Value))
+/// Collect the inputs and choices that can change the materialized target.
+static SmallVector<const DataFlowGraph::Node *, 16>
+collectVaryingNodes(const DataFlowGraph &DFG) {
+  SmallVector<const DataFlowGraph::Node *, 16> Result;
+  for (auto It = df_begin(&DFG), End = df_end(&DFG); It != End;) {
+    const DataFlowGraph::Node *Node = *It;
+    if (isa<ConstantInt>(Node->Value)) {
+      It.skipChildren();
       continue;
-
-    if (Node.UseOracle) {
-      if (Result != nullptr) {
-        BailOut = true;
-        break;
-      } else {
-        Result = BidirectNode;
-      }
     }
-  }
 
-  // We found more than one start node.
-  if (Result == nullptr or BailOut)
+    // A select/PHI introduces a choice even with only one varying operand:
+    // binding x does not determine the result of `flag ? 1 : x`.
+    if (Node->UseOracle or isPhiLike(Node->Value))
+      Result.push_back(Node);
+
+    // Materialization uses the oracle without evaluating its operands.
+    if (Node->UseOracle)
+      It.skipChildren();
+    else
+      ++It;
+  }
+  return Result;
+}
+
+static const DataFlowGraph::Node *findStartNode(DataFlowGraph &DFG) {
+  using Node = DataFlowGraph::Node;
+  auto VaryingNodes = collectVaryingNodes(DFG);
+  if (VaryingNodes.empty())
     return nullptr;
 
-  return Result;
+  DominatorTreeBase<Node, false> Dominators;
+  Dominators.recalculate(DFG);
+
+  // Edges point from the target toward its operands. The nearest common
+  // dominator is the "choke point" through which every path to a varying node
+  // must pass.
+  // Start at one input and walk its dominators toward the target until all
+  // inputs are covered. Each ancestor still covers previously checked inputs.
+  auto *CommonDominator = Dominators.getNode(VaryingNodes.front());
+  for (const Node *VaryingNode : drop_begin(VaryingNodes)) {
+    auto *Input = Dominators.getNode(VaryingNode);
+    while (not Dominators.dominates(CommonDominator, Input))
+      CommonDominator = CommonDominator->getIDom();
+  }
+
+  // The common dominator can be a computed expression, e.g. x + y, without an
+  // oracle of its own. The caller materializes its possible values.
+  const Node *Selector = CommonDominator->getBlock();
+  // Switching on the original target again would not simplify anything.
+  if (Selector == DFG.getEntryNode()
+      or not Selector->Value->getType()->isIntegerTy())
+    return nullptr;
+
+  return Selector;
 }
 
 static bool handleSwitch(SwitchInst *Switch,
@@ -124,19 +157,31 @@ static bool handleSwitch(SwitchInst *Switch,
     return false;
   }
 
-  const DataFlowGraph &DFG = Results.dataFlowGraph();
-  // Identify the only node in the data flow graph that's associated to an
-  // Oracle and use it as a switch condition.
+  DataFlowGraph &DFG = Results.dataFlowGraph();
+  // Select an expression that captures every varying input and choice.
   const BidirectionalNode<DataFlowNode> *StartNode = findStartNode(DFG);
   if (!StartNode) {
     revng_log(Log, "Have not found a proper start node!");
     return false;
   }
 
+  if (auto *I = dyn_cast<Instruction>(StartNode->Value))
+    if (not DT.dominates(I, Switch))
+      return false;
+
+  // A composed selector can have holes in its range. Enumerate its actual
+  // materialized values rather than the enclosing oracle interval.
+  auto Inputs = DFG.materialize(StartNode, MO);
+  if (not Inputs or Inputs->empty())
+    return false;
+
   // Order the cases by the value each one matches, for determinism
   std::map<ConstantInt *, BasicBlock *, ConstantIntLess> NewLabels;
   SmallPtrSet<Constant *, 8> CoveredCases;
-  for (const llvm::APInt &Value : *StartNode->OracleRange) {
+  for (const MaterializedValue &Input : *Inputs) {
+    if (Input.hasSymbol() or Input.isMutable())
+      return false;
+    const APInt &Value = Input.value();
     std::optional<MaterializedValue>
       OldValue = DFG.bindAndMaterialize(DFG.getEntryNode(),
                                         StartNode,
